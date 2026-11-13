@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plasma FX</title>
+<style>
+:root{--bg:#111;--card:#1c1c1e;--fg:#eee;--dim:#888;--ac:#f90}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center}
+h1 small{color:var(--dim);font-weight:400;font-size:12px}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+#pwr{width:100%;padding:14px;border:0;border-radius:10px;font-size:18px;font-weight:600;
+ background:#333;color:var(--fg);cursor:pointer}
+#pwr.on{background:var(--ac);color:#000}
+label{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}
+input[type=range]{width:100%;accent-color:var(--ac)}
+input[type=color]{width:100%;height:44px;border:0;border-radius:8px;background:none;padding:0}
+input[type=search]{width:100%;padding:10px;border:0;border-radius:8px;background:#2a2a2c;color:var(--fg);margin-bottom:8px}
+#fx{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:2px}
+#fx button{text-align:left;padding:10px;border:0;border-radius:8px;background:none;color:var(--fg);font-size:15px;cursor:pointer}
+#fx button.sel{background:var(--ac);color:#000}
+#now{color:var(--dim);font-size:13px;margin:0 0 8px}
+#now b{color:var(--ac);font-weight:600}
+#fx button.pl{box-shadow:inset 3px 0 var(--ac)}
+#fx button.sel.pl{box-shadow:none}
+#err{color:#f55;font-size:13px;min-height:1em}
+</style></head><body><main>
+<h1>Plasma FX <small id="info"></small></h1>
+<div class="card"><button id="pwr">Power</button></div>
+<div class="card"><label>Brightness <span id="bv"></span></label>
+<input id="bri" type="range" min="1" max="255"></div>
+<div class="card"><label>Colour (used by "Solid")</label>
+<input id="col" type="color" value="#ff9900"></div>
+<div class="card"><label>Effect</label>
+<div id="now"></div>
+<input id="q" type="search" placeholder="Search effects…">
+<div id="fx"></div></div>
+<div id="err"></div>
+<script>
+const $=id=>document.getElementById(id);
+let st=null,names=[],busy=0;
+const hex=c=>'#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
+const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+async function post(o){
+  busy=Date.now();
+  try{await fetch('/json/state',{method:'POST',body:JSON.stringify(o)});$('err').textContent=''}
+  catch(e){$('err').textContent='Connection lost'}
+}
+function render(){
+  if(!st)return;
+  const s=st.seg[0];
+  $('pwr').className=st.on?'on':'';
+  $('pwr').textContent=st.on?'ON':'OFF';
+  $('bri').value=st.bri;$('bv').textContent=Math.round(st.bri/2.55)+'%';
+  $('col').value=hex(s.col[0]);
+  const pl=st.on&&s.fx===1&&st.playing>1?st.playing:-1;
+  $('now').innerHTML=pl>0?'Now playing: <b>'+(names[pl]||'?')+'</b>':'';
+  document.querySelectorAll('#fx button').forEach(b=>{
+    b.classList.toggle('sel',+b.dataset.i===s.fx);
+    b.classList.toggle('pl',+b.dataset.i===pl)});
+}
+async function load(){
+  if(Date.now()-busy<1500)return;
+  try{st=await (await fetch('/json/state')).json();$('err').textContent='';render()}
+  catch(e){$('err').textContent='Connection lost'}
+}
+function list(){
+  const q=$('q').value.toLowerCase(),box=$('fx');box.innerHTML='';
+  names.forEach((n,i)=>{
+    if(q&&!n.toLowerCase().includes(q))return;
+    const b=document.createElement('button');b.textContent=n;b.dataset.i=i;
+    b.onclick=()=>{post({on:true,seg:[{id:0,fx:i}]});st.seg[0].fx=i;st.on=true;render()};
+    box.appendChild(b);
+  });render();
+}
+$('pwr').onclick=()=>{st.on=!st.on;render();post({on:st.on})};
+$('bri').oninput=e=>{$('bv').textContent=Math.round(e.target.value/2.55)+'%'};
+$('bri').onchange=e=>{st.bri=+e.target.value;post({bri:st.bri})};
+$('col').onchange=e=>{const c=rgb(e.target.value);st.seg[0].col[0]=c;post({seg:[{id:0,col:[c]}]})};
+$('q').oninput=list;
+(async()=>{
+  try{
+    const i=await (await fetch('/json/info')).json();$('info').textContent=i.name+' · '+i.leds.count+' LEDs';
+    names=await (await fetch('/json/effects')).json();
+  }catch(e){}
+  await load();list();setInterval(load,3000);
+})();
+</script></main></body></html>

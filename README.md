@@ -71,3 +71,39 @@ Otherwise enjoy the full FX show.
 # 🖥️ Effect simulator
 
 `simulator/` contains a browser-based simulator that runs the effects from `eff.py` on a virtual strip, with a virtual clock and emulation of the Plasma WS2812 firmware. See [simulator/README.md](simulator/README.md).
+
+# 🏠 WLED-compatible API (Home Assistant)
+
+The board (2350W / 2040W) can imitate the basic WLED HTTP JSON API, so it can be added
+to Home Assistant through the stock **WLED** integration (add it by IP address).
+
+- Copy `wled.py`, `effect_names.py` and `index.htm` (the web UI) to the board, plus `wifi_config.py` made from `wifi_config.py.example`.
+  Without `wifi_config.py` the API stays off and the FX show runs as before.
+- Web UI: open `http://<board-ip>/` (power, brightness, colour, effect list).
+- Supported: `GET /json`, `/json/si`, `/json/info`, `/json/state`, `/json/effects`,
+  `/json/palettes`, `/json/fxdata`, `/json/cfg`, `/presets.json`, `/reset` (reboot),
+  `POST /json/state` (also `/json`, `/json/si`).
+- Effects: `0` = Solid (colour from HA), `1` = Auto (the random show), `2…78` = effects 1–77.
+- Every effect (Auto included) is also a preset with ID = effect + 1, so the HA **Preset**
+  select lists the effects by name and shows what is running. There are no playlists.
+- What the Home Assistant controls do:
+
+  | Control | Effect on the board |
+  |---|---|
+  | On/off, brightness | master on/off and brightness (also `light.turn_on`, `light.set_brightness`) |
+  | Colour | switches to Solid in that colour |
+  | Effect / Preset | runs that effect (Auto = random show) |
+  | Speed | scales the pauses between frames: 128 = as written, 255 = 4× faster, 0 = 4× slower |
+  | Freeze | holds the current frame; choosing another effect unfreezes |
+  | Reverse | mirrors the strip at runtime (on top of `ORIENTATION`) |
+  | Nightlight | over *duration* minutes goes to the target brightness (fade, or at the end in instant mode); target 0 turns the strip off and restores the old brightness for the next "on" |
+  | Restart | reboots the board |
+  | Intensity, palette, sync send/receive, live override, playlist | no effect – disable these entities in HA |
+
+- Not supported: WebSocket, palettes, playlists, more segments, UDP sync, mDNS discovery.
+- The state (effect, brightness, reverse…) is not saved: after a reboot the board starts
+  in Auto with `BRIGHTNESS` from `configuration.py`.
+- WiFi power saving is turned off (it made requests slow or time out) and the board
+  reconnects by itself when the WiFi link is lost. An effect that fails is logged on the
+  serial console and skipped instead of stopping the API.
+- Choosing an effect interrupts the running one at its next `sleep()`.

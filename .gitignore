@@ -1,2 +1,3 @@
 simulator/site/
 __pycache__/
+wifi_config.py

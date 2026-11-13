@@ -1,0 +1,4 @@
+# Copy to wifi_config.py (not committed) and fill in.
+SSID = "your-wifi"
+PASSWORD = "your-password"
+NAME = "Plasma FX"   # shown in Home Assistant

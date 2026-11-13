@@ -9,6 +9,7 @@ from eff import *
 from configuration import *
 
 import plasma
+import wled
 from os import uname
 from machine import Pin, Timer
 from pimoroni import RGBLED
@@ -18,9 +19,18 @@ if 'Plasma Stick 2040' not in uname().machine:
     led = RGBLED("LED_R", "LED_G", "LED_B")
 
 class LedStrip(plasma.WS2812):
-    def __init__(self, *args, brightness=1.0, **kwargs):
-        super().__init__(*args, **kwargs)
+    """WS2812 strip with global brightness, mirroring and redraw.
+
+    It remembers the last value written to every LED, so the current frame
+    can be written again (brightness change while frozen, reverse toggled).
+    """
+    def __init__(self, num_leds, *args, brightness=1.0, **kwargs):
+        super().__init__(num_leds, *args, **kwargs)
         self.brightness = brightness
+        self._num = num_leds
+        self._reverse = False       # mirror the strip (WLED "rev")
+        # Last raw value per LED: ("h", h, s, v) or ("r", r, g, b)
+        self._last = [("r", 0, 0, 0)] * num_leds
 
     @property
     def brightness(self):
@@ -31,15 +41,36 @@ class LedStrip(plasma.WS2812):
         print(f'changed brightness to {value}')
         self._brightness = max(0.0, min(1.0, value))
 
+    @property
+    def reverse(self):
+        return self._reverse
+
+    @reverse.setter
+    def reverse(self, value):
+        value = bool(value)
+        if value != self._reverse:
+            self._reverse = value
+            self.redraw()   # mirror the current frame at once
+
     def set_rgb(self, i, r, g, b):
+        self._last[i] = ("r", r, g, b)
         r = int(max(0, min(255, r * self.brightness)))
         g = int(max(0, min(255, g * self.brightness)))
         b = int(max(0, min(255, b * self.brightness)))
-        super().set_rgb(i, r, g, b)
+        super().set_rgb(self._num - 1 - i if self._reverse else i, r, g, b)
 
     def set_hsv(self, i, h, s, v):
+        self._last[i] = ("h", h, s, v)
         v = max(0, min(1, v * self.brightness))
-        super().set_hsv(i, h, s, v)
+        super().set_hsv(self._num - 1 - i if self._reverse else i, h, s, v)
+
+    def redraw(self):
+        """Write the stored frame again (after a brightness change)."""
+        for i, item in enumerate(self._last):
+            if item[0] == "h":
+                self.set_hsv(i, item[1], item[2], item[3])
+            else:
+                self.set_rgb(i, item[1], item[2], item[3])
 
     def increase_brightness(self, step=0.05):
         self.brightness += step
@@ -412,11 +443,126 @@ def get_random_timeout_duration():
     return randrange(MIN_EFFECT_DURATION, MAX_EFFECT_DURATION)
 
 
+class EffectAbort(BaseException):
+    """Raised from sleep() to leave the running effect immediately.
+
+    BaseException so an effect's own `except Exception` can't swallow it.
+    """
+
+
+class PollingTime:
+    """Stand-in for `time` inside eff.py.
+
+    Every sleep serves pending WLED HTTP requests and aborts the running
+    effect when the on/off state, effect or colour was changed. This way the
+    blocking effects need no changes.
+    """
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def _poll(self):
+        srv = wled_server
+        if srv is None:
+            return
+        srv.poll()
+        if srv.changed:
+            raise EffectAbort()
+        if srv.frz:
+            # Freeze: hold the current frame, keep serving requests
+            bri = led_strip.brightness
+            while srv.frz and not srv.changed:
+                time.sleep_ms(20)
+                srv.poll()
+                if led_strip.brightness != bri:
+                    bri = led_strip.brightness
+                    led_strip.redraw()
+            if srv.changed:
+                raise EffectAbort()
+
+    def sleep_ms(self, ms):
+        srv = wled_server
+        if srv is None:
+            time.sleep_ms(ms)
+            return
+        # WLED speed 0..255: 128 = as written, 255 = 4x faster, 0 = 4x slower
+        ms = int(ms * 2 ** ((128 - srv.sx) / 64.0))
+        # Sleep in slices so requests are served during long pauses too
+        while ms > 50:
+            time.sleep_ms(50)
+            ms -= 50
+            self._poll()
+        time.sleep_ms(ms)
+        self._poll()
+
+    def sleep(self, s):
+        self.sleep_ms(int(s * 1000))
+
+
+wled_server = None
+eff.time = PollingTime()
+
+
+def _idle(ms=20):
+    """Serve requests while nothing is animating."""
+    time.sleep_ms(ms)
+    if wled_server is not None:
+        wled_server.poll()
+
+
+def run_wled_state():
+    """Run what the WLED state asks for until it changes."""
+    srv = wled_server
+    srv.changed = False
+    srv.playing = srv.fx if srv.on else -1
+    if not srv.on:
+        for i in range(NUM_LEDS):
+            led_strip.set_rgb(i, 0, 0, 0)
+        while not srv.changed:
+            _idle()
+        return
+    if srv.fx == wled.FX_SOLID:
+        r, g, b = srv.color
+        for i in range(NUM_LEDS):
+            led_strip.set_rgb(i, r, g, b)
+        while not srv.changed:
+            _idle()
+            # brightness can change without aborting: redraw
+            for i in range(NUM_LEDS):
+                led_strip.set_rgb(i, r, g, b)
+        return
+    if srv.fx == wled.FX_AUTO:
+        manager.select_next_effect()
+        srv.playing = manager.current_effect + wled.FX_FIRST
+        manager.run_current_effect()
+    else:
+        fx_index = srv.fx - wled.FX_FIRST
+        manager.current_effect = fx_index
+        # run the chosen effect for as long as possible, then repeat it
+        eff.TIMEOUT_DURATION = MAX_EFFECT_DURATION
+        manager.hsv_values = effects[fx_index](manager.hsv_values, led_strip)
+
+
 def run_full_effect_show():
     """Endless loop cycling through your 77 effects, printing FX + runtime."""
     global brightness_button
     brightness_button = enable_brightness_button()
     while True:
+        if wled_server is not None:
+            try:
+                run_wled_state()
+            except EffectAbort:
+                pass
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:
+                # One failing effect must not take the API down with it
+                import sys
+                print("WLED: effect", wled_server.playing, "failed:")
+                sys.print_exception(e)
+                time.sleep_ms(200)
+            gc.collect()
+            continue
+
         manager.select_next_effect()
         fx_index = manager.current_effect          # 0-based
         fx_number = fx_index + 1                   # 1–77
@@ -433,6 +579,26 @@ def run_full_effect_show():
         print("FX", fx_number, "runtime:", elapsed_ms, "ms (", elapsed_s, "s )")
 
         gc.collect()
+
+
+def start_wled():
+    """Connect to WiFi and start the WLED API, if wifi_config.py exists."""
+    global wled_server
+    try:
+        import wifi_config
+    except ImportError:
+        print("WLED: no wifi_config.py, API disabled")
+        return
+    try:
+        wlan = wled.connect_wifi(wifi_config.SSID, wifi_config.PASSWORD)
+        if wlan is None:
+            return
+        wled_server = wled.WledServer(led_strip, effects, NUM_LEDS, wlan,
+                                      name=getattr(wifi_config, "NAME", "Plasma FX"))
+        wled_server.set_credentials(wifi_config.SSID, wifi_config.PASSWORD)
+        print("WLED API on http://%s/json" % wlan.ifconfig()[0])
+    except Exception as e:
+        print("WLED: disabled:", e)
 
 def choose_boot_mode():
     """Check for BUTTON A during a short window after reset to choose startup mode."""
@@ -558,4 +724,5 @@ if __name__ == "__main__":
     else:
         print("MODE: FX SHOW (default)")
 
+    start_wled()
     run_full_effect_show()

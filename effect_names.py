@@ -1,0 +1,25 @@
+# Short display names for the WLED API / web UI; NAMES[0] is effect_1.
+# Hand-written because docstrings are long, inconsistent and stripped in .mpy.
+NAMES = (
+    "Color-Cycling Pulse", "Dispersing Color Wipe", "Meteor Shower",
+    "Enhanced Breathe", "Starry Twinkle", "Waves of Color", "Plasma Storm",
+    "Color Wave Burst", "Fireworks Launch", "Lava Lamp",
+    "Twinkle Stars", "Tetris", "Torrential Rain", "Color Wave Flow", "Flame",
+    "Lava Drip", "Quantum Pulse", "Sinusoidal Flow", "Night Sky",
+    "Wave Collisions", "Fractal Firestorm", "Pulsating Red Glow",
+    "Bouncing Lights", "Aurora Borealis", "Hypernova Shockwave",
+    "Ethereal Vortex", "Cosmic Dust Storm", "Pac-Man", "Matrix",
+    "Gravitational Ripples", "Falling Color Waves", "Fire", "Sparkle",
+    "Rotating Color Bands", "Falling Meteors", "Rainbow Explosion",
+    "Color Breathing", "Moving Plasma", "Neon Laser Sweeps", "Bouncing Ball",
+    "Rotating Comet", "Spiral", "Pulsing Wave", "Waterfall", "Game of Life",
+    "Rainbow Comet", "Rolling Color Waves", "Pulsating Wave Bounce",
+    "Rolling Clouds", "Glowing Pulsar", "Northern Lights", "Fireworks Burst",
+    "Explosion", "Knight Rider", "Cinematic Comet", "Colorful Fireworks",
+    "Colorful Scanner", "Rapid Fireworks", "Starry Night", "Blue Sweep",
+    "Random Sparkles", "Fireflies", "Red and White Pulse", "Colorful Snake",
+    "Comet Streak", "Twinkling Stars", "Thunderstorm", "Flickering Candle",
+    "Sparkling Waterfall", "Red and White Bars", "Wandering Trails",
+    "Wandering Colors", "Cascading Ripple", "Cascading Ripple 2",
+    "Color Mix", "Random Pattern Mix", "Formula Patterns",
+)
